@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Роза для тебя</title>
+<meta name="claude:search" content="Романтическая интерактивная страница с объёмной розой из букв и сердечек, которая прорастает и распускается. Розу можно крутить, гадать на лепестках, превращать в сердце, менять цвет, читать комплименты и признание в любви под музыку.">
+<link href="https://fonts.googleapis.com/css2?family=Marck+Script&family=Manrope:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#ffe9ee;--acc:#d2184a;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+html,body{margin:0;height:100%;overflow:hidden;background:#070103;color:var(--ink);font-family:Manrope,system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#aura{position:fixed;inset:0;background:radial-gradient(circle at 50% 38%,#5c0620aa,transparent 62%);animation:br 3.4s ease-in-out infinite}
+@keyframes br{50%{opacity:.55;transform:scale(1.08)}}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#ui{position:fixed;left:0;right:0;bottom:0;padding:0 8px calc(10px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:center;gap:10px;pointer-events:none}
+#msg{font:clamp(26px,7vw,40px)/1.25 'Marck Script',cursive;text-align:center;min-height:2.5em;display:flex;align-items:flex-end;justify-content:center;text-shadow:0 0 18px #ff2e63,0 2px 8px #000}
+#msg p{margin:0;padding:0 10px}#msg b{display:inline-block;font-weight:400;white-space:nowrap}
+#msg i{font-style:normal;animation:in .9s both}
+@keyframes in{from{opacity:0;text-shadow:0 0 34px #fff}}
+nav{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;width:100%;max-width:500px;pointer-events:auto}
+button{font:600 11px Manrope,system-ui,sans-serif;color:var(--ink);background:#3a0615cc;border:1px solid #ff8fab55;border-radius:16px;padding:8px 0;cursor:pointer}
+button:active{background:var(--acc);transform:scale(.94)}
+button span{display:block;font-size:20px;line-height:1.4}
+.top{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));width:44px;height:44px;border-radius:50%;font-size:18px}
+#letter{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:28px;background:#0b0105e8;text-align:center;z-index:3}
+#letter[hidden]{display:none}
+#text{font:clamp(24px,6.4vw,34px)/1.55 'Marck Script',cursive;white-space:pre-line;max-width:540px}
+#letter button{padding:12px 30px;font-size:14px}
+.h{position:fixed;pointer-events:none;color:#ff6b8d;text-shadow:0 0 10px #ff2e63;animation:fly 1.6s ease-out forwards}
+@keyframes fly{to{transform:translate(var(--x),var(--y)) scale(.3) rotate(60deg);opacity:0}}
+</style>
+</head>
+<body>
+<div id="aura"></div>
+<canvas id="gl"></canvas>
+<button class="top" id="again" style="left:12px" aria-label="Распустить заново">↻</button>
+<button class="top" id="snd" style="right:12px" aria-label="Музыка">🎵</button>
+<div id="ui">
+  <div id="msg" aria-live="polite"></div>
+  <nav>
+    <button id="compl"><span>💗</span>Комплимент</button>
+    <button id="pluck"><span>🥀</span>Гадать</button>
+    <button id="magic"><span>✨</span>Чудо</button>
+    <button id="color"><span>🎨</span>Цвет</button>
+    <button id="mail"><span>💌</span>Письмо</button>
+  </nav>
+</div>
+<div id="letter" hidden><div id="text"></div><button id="close">Закрыть</button></div>
+<script>
+/* ===== ИМЕНА ===== */
+const HER = "Мариам", ME = "Тигран";
+const LETTER = (HER ? HER + ",\n" : "") + "настоящие розы вянут, а эта будет цвести, пока ты на неё смотришь.\nЯ хотел подарить тебе что-то такое же нежное, как ты.\nТы — моё спокойствие и моё самое большое счастье.\nЯ люблю тебя." + (ME ? "\nТвой " + ME : "");
+const NICE = ['Ты невероятно красивая','Твоя улыбка — моё солнце','С тобой мир становится теплее','Ты пахнешь счастьем','Твои глаза — мой любимый вид','Твой смех — лучшая музыка','Ты умная и удивительная','Рядом с тобой я дома','Ты нежнее этой розы','Я горжусь тобой','Ты моё чудо','Даже сонная ты прекрасна','Ты делаешь меня лучше','Обнимать тебя — моё любимое дело','Таких, как ты, больше нет','Ты — мой самый счастливый случай'];
+const LOVE = ['Любит','Очень любит','Безумно любит','Любит всем сердцем','Думает о тебе','Скучает по тебе','Мечтает обнять','Любит сильнее, чем вчера','Не может без тебя','Выбирает тебя','Любит навсегда','Любит. Без вариантов'];
+
+const $ = id => document.getElementById(id), rnd = Math.random, cv = $('gl');
+const gl = cv.getContext('webgl', {antialias:false});
+const N = 42, A = [], R = [];
+const add = (x,y,z,kind,order,sh=0) => { A.push([x,y,z,kind]); R.push([order, Math.floor(rnd()*8), rnd(), sh]); };
+for (let i = 0; i < N; i++){                      // лепестки + яркая кромка
+  const s = i/(N-1), nu = 18 + Math.round(9*s), nv = 21 + Math.round(15*s), ord = () => .32 + .42*s + rnd()*.1;
+  for (let a = 0; a < nu; a++) for (let b = 0; b < nv; b++)
+    add(Math.min(.97,(a+rnd()*.6)/(nu-.4)), (b+rnd()*.6-.3)/(nv-1)*2-1, i, 0, ord());
+  for (let b = 0, m = 34 + Math.round(58*s); b < m; b++) add(.985+rnd()*.015, b/(m-1)*2-1, i, 0, ord());
+}
+for (let j = 0; j < 1700; j++){                   // стебель
+  const h = rnd(), a = rnd()*6.283;
+  add(.2*h*h + Math.cos(a)*.05, -.35-2.3*h, Math.sin(a)*.05, 1, .02+.24*(1-h), .25+.5*Math.max(0,Math.cos(a)));
+}
+for (let j = 0; j < 7; j++) for (let m = 0; m < 140; m++){     // чашелистики
+  const a = j*.8976, u = rnd(), w = (rnd()*2-1)*.11*(1-u), d = .08+u*.62;
+  add(Math.sin(a)*d + Math.cos(a)*w, -.32-.4*u*u, Math.cos(a)*d - Math.sin(a)*w, 1, .28+.1*u, .3+.5*u);
+}
+for (const [by,a,bx,len] of [[-.62,.95,0,1.3],[-.72,-2.05,0,1.25],[-1.4,1.65,.05,1.1],[-1.9,-1.5,.1,1.05]]) for (let m = 0; m < 1400; m++){
+  const u = rnd(), v = rnd()*2-1, w = .31*Math.pow(Math.sin(u*3.1416),.8)*(1-.25*u)*(1+.05*Math.sin(u*40)), d = u*len;
+  const sh = Math.abs(v) < .06 ? .95 : .2 + ((u*7-Math.abs(v)*1.7+9)%1 > .74 ? .34 : 0) + (Math.abs(v) > .85 ? .45 : 0);
+  add(bx + Math.sin(a)*d + Math.cos(a)*v*w, by + .4*u - .46*u*u + .1*Math.abs(v), Math.cos(a)*d - Math.sin(a)*v*w, 1, .14+.22*u, sh);
+}
+for (let m = 0; m < 320; m++){                    // пыльца
+  const a = rnd()*6.283, d = 1.2+rnd()*1.1;
+  add(Math.cos(a)*d, rnd()*3.6-2, Math.sin(a)*d, 2, .7+rnd()*.3, .7+rnd()*.3);
+}
+for (let id = 0; id < 16; id++) for (let m = 0; m < 70; m++){  // падающие лепестки
+  const u = rnd(), v = rnd()*2-1;
+  add(v*.09*Math.pow(Math.sin(u*3.1416),.6), (u-.5)*.18, id, 3, .8+rnd()*.2, .25+.6*u);
+}
+const n = A.length;
+for (let i = n-1; i > 0; i--){ const j = Math.floor(rnd()*(i+1)); [A[i],A[j]]=[A[j],A[i]]; [R[i],R[j]]=[R[j],R[i]]; }
+
+const VS = `
+attribute vec4 a, r; attribute vec3 q;
+uniform vec2 res, mid, touch; uniform vec3 wave; uniform float k, t, grow, ry, rx, morph, push, dpr, fall[12];
+uniform mediump float glow;
+varying float sh, g, kind, al;
+mat2 rot(float x){ return mat2(cos(x), sin(x), -sin(x), cos(x)); }
+void main(){
+  vec3 p = a.xyz, nr = vec3(0.,0.,1.); kind = a.w; sh = r.w; g = r.y; al = 1.;
+  if (kind < .5) {
+    float u = a.x, v = a.y, i = a.z, s = i/41.;
+    float o = smoothstep(.5+(1.-s)*.34, 1.+(1.-s)*.34, grow) * smoothstep(-.05,1.,s) * (1.+.03*sin(t*1.2+i*.3));
+    float ue = u*(1.-.2*v*v-.07*s*exp(-v*v*28.)), L = mix(.7,1.16,s);
+    float c = max(ue-.62,0.)*2.7, curl = o*s*c*c;
+    float rad = mix(.04,.46,s)*sin(ue*2.+.15) + ue*ue*o*.52*L + .15*curl + .1*o*v*v*ue + .05*v*(1.-.5*s) + .022*sin(v*7.+i)*ue*o + .018*sin(v*13.+i*3.)*ue*ue*ue*s;
+    float an = i*2.39996 + v*mix(2.1,.88,s)*(.4+.6*sin(min(ue*1.6+.25,1.57)));
+    p = vec3(rad*sin(an), L*ue*(1.-.44*o*ue) + .12*(1.-s) + .045*sin(i*5.1)*s - .17*curl - .35, rad*cos(an));
+    nr = normalize(vec3(sin(an), .5, cos(an)));
+    sh = (.04 + .4*u*u + .66*smoothstep(.9,.99,u) + .36*smoothstep(.9,1.,abs(v))*smoothstep(.3,.9,u)) * (.76+.34*sin(an+ry+.8)) * (.82+.34*fract(i*.618));
+    float m = 41.-i;
+    if (m < 11.5) {
+      float f = fall[int(m)];
+      if (f > 0.) { p.y -= .25*f + .22*f*f; p.x += sin(f*2.3+i)*.35*f + .3*f*sin(i*2.4); p.z += .3*f*cos(i*2.4); al = clamp(2.6-f,0.,1.); }
+    }
+  }
+  if (kind > 2.5) {
+    float id = a.z, f = fract(t*(.03+.014*fract(id*.37)) + id*.137);
+    vec2 l = a.xy * rot(t*.7+id);
+    p = vec3(sin(id*7.3)*1.3 + sin(t*.6+id)*.22 + l.x, 2.5 - f*5. + l.y*cos(t*.9+id), cos(id*4.1)*.8 + l.y*sin(t*.9+id));
+    al = smoothstep(0.,.1,f) * (1.-smoothstep(.88,1.,f));
+  } else {
+    if (kind > 1.5) { p.xz *= rot(t*.1 + r.z); p.y += sin(t*.5 + r.z*20.)*.12; sh *= .6+.4*sin(t*2.+r.z*40.); }
+    p.xz *= rot(ry*(1.-morph)); p.yz *= rot(-rx*(1.-morph));
+    nr.xz *= rot(ry); nr.yz *= rot(-rx);
+    if (kind < .5) sh += .2*pow(1.-min(abs(nr.z),1.),3.)*a.x;
+    p.x += .016*sin(t*.8)*(p.y+2.)*(1.-morph);
+  }
+  float m = smoothstep(r.z*.4, r.z*.4+.6, morph);
+  if (kind < 1.5) { p = mix(p, q, m); p.xz *= rot(m*(1.-m)*5.); sh = mix(sh, .42+r.z*.55, m); if (m > .5) kind = 0.; }
+  float e = smoothstep(r.x, r.x+.26, grow);
+  vec3 far = vec3(cos(r.z*40.+t*.6), sin(r.z*71.), sin(r.z*40.+t*.6)) * (2.+r.z*2.);
+  p = mix(far, p, e);
+  float sw = p.x*.6 + p.y - (mod(t*.55,7.)-3.);
+  sh += .26*exp(-sw*sw*14.);
+  float dew = step(.993, r.z) * pow(max(sin(t*2.+r.x*90.),0.), 12.) * step(kind,1.5);
+  sh += dew*1.3;
+  float per = 5./(5.-p.z);
+  vec2 px = mid + vec2(p.x, -p.y)*k*per, d = px - touch;
+  px += normalize(d+.001) * push * exp(-dot(d,d)/3600.) * 55.;
+  vec2 wv = px - wave.xy; float wd = length(wv) - wave.z*420.;
+  float ww = exp(-wd*wd/700.) * clamp(1.-wave.z/1.1, 0., 1.);
+  px += normalize(wv+.001)*ww*16.; sh += ww*.55;
+  sh *= .76 + .28*clamp(p.z+.4,0.,1.);
+  al *= e;
+  gl_Position = vec4(px.x/res.x*2.-1., 1.-px.y/res.y*2., -p.z*.2, 1.);
+  gl_PointSize = k*per*dpr * (kind > 1.5 && kind < 2.5 ? .036 : .055) * (1.-.28*m) * (.3+.7*e) * (1.+1.3*dew) * (glow > .5 ? 3.8 : 1.);
+}`;
+const FS = `
+precision mediump float;
+uniform sampler2D tex; uniform vec3 c1, c2, c3; uniform mediump float glow;
+varying float sh, g, kind, al;
+void main(){
+  float d = length(gl_PointCoord - .5);
+  if (d > .5 || al < .02) discard;
+  bool leaf = kind > .5 && kind < 1.5;
+  vec3 a = leaf ? vec3(0.,.1,.04) : c1, b = leaf ? vec3(.02,.55,.2) : c2, c = leaf ? vec3(.55,1.,.65) : c3;
+  vec3 col = mix(mix(a, b, clamp(sh*1.6,0.,1.)), c, clamp((sh-.68)*2.2,0.,1.));
+  if (glow > .5) { gl_FragColor = vec4(col, (.5-d)*.045*al); return; }
+  float x = texture2D(tex, (gl_PointCoord + vec2(mod(g,4.), floor(g/4.)))/vec2(4.,2.)).a;
+  vec3 base = col*(.36 + .36*(1.-smoothstep(.2,.5,d)));
+  vec3 lit = min(col*1.45 + vec3(.2,.09,.1)*sh, vec3(1.));
+  gl_FragColor = vec4(mix(base, lit, x)*al, al);
+}`;
+const pr = gl.createProgram();
+for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]){
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+  gl.attachShader(pr, s);
+}
+gl.linkProgram(pr); gl.useProgram(pr);
+const U = name => gl.getUniformLocation(pr, name);
+const u = Object.fromEntries('res mid touch wave k t grow ry rx morph push dpr glow c1 c2 c3'.split(' ').map(x => [x, U(x)])), uFall = U('fall[0]');
+function buffer(name, data, size){
+  const b = gl.createBuffer(), loc = gl.getAttribLocation(pr, name);
+  gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data.flat()), gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); return b;
+}
+buffer('a', A, 4); buffer('r', R, 4);
+const qb = buffer('q', A.map(() => [0,0,0]), 3);
+const atlas = document.createElement('canvas'); atlas.width = 512; atlas.height = 256;
+const ag = atlas.getContext('2d'); ag.fillStyle = ag.strokeStyle = '#fff'; ag.lineWidth = 5; ag.font = 'bold 92px system-ui,sans-serif'; ag.textAlign = 'center'; ag.textBaseline = 'middle';
+[...new Set((HER || 'ЛЮБЛЮ').toUpperCase()), '♥','✿','♥','❀','♥','✦','♥','♥'].slice(0,8).forEach((ch,i) => { const x = 64+128*(i%4), y = 68+128*Math.floor(i/4); ag.fillText(ch,x,y); ag.strokeText(ch,x,y); });
+gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas); gl.generateMipmap(gl.TEXTURE_2D);
+
+let W, H, dpr, maxDpr = 2.5;
+const size = () => { W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio, maxDpr); cv.width = W*dpr; cv.height = H*dpr; gl.viewport(0,0,cv.width,cv.height); };
+size(); addEventListener('resize', size);
+
+/* --- слова на экране --- */
+function say(text){
+  const p = document.createElement('p'); let i = 0;
+  text.split(' ').forEach(word => { const b = document.createElement('b'); for (const ch of word){ const l = document.createElement('i'); l.textContent = ch; l.style.animationDelay = i++*45+'ms'; b.append(l); } p.append(b, ' '); });
+  $('msg').replaceChildren(p);
+}
+let story = [];
+const hush = () => { story.forEach(clearTimeout); story = []; };
+function intro(){
+  hush();
+  story = [[800,'Для тебя…'],[4200,'Эта роза распускается только для тебя'],[9500, HER ? HER + ', я люблю тебя' : 'Я люблю тебя'],[13500, 'Навсегда твой, ' + ME],[17500,'Коснись розы и покрути её']].map(([ms,x]) => setTimeout(say, ms, x));
+}
+function hearts(x, y, count=16){
+  for (let i = 0; i < count; i++){
+    const h = document.createElement('div'), a = rnd()*6.283, d = 50+rnd()*110;
+    h.className = 'h'; h.textContent = '♥';
+    h.style.cssText = `left:${x}px;top:${y}px;font-size:${12+rnd()*20}px;--x:${Math.cos(a)*d}px;--y:${Math.sin(a)*d-50}px`;
+    document.body.append(h); setTimeout(() => h.remove(), 1700);
+  }
+}
+
+/* --- музыка --- */
+let ac, out, timer = 0, bar = 0, next = 0;
+const CH = [[50,57,62,66],[47,54,59,62],[43,50,55,59],[45,52,57,61]], MEL = [78,76,74,73,71,74,76,73,81,78,74,78,79,78,76,73];
+function note(m, t, v, len){ const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = 440*2**((m-69)/12); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(v,t+.012); g.gain.exponentialRampToValueAtTime(.0005,t+len); o.connect(g).connect(out); o.start(t); o.stop(t+len); }
+function tick(){ while (next < ac.currentTime + .7){
+  const c = CH[bar%4]; note(c[0]-12, next, .1, 3.2);
+  [0,1,2,3,2,1].forEach((j,i) => note(c[j]+(i>2?12:0), next+i*.46, .04, 1.8));
+  note(MEL[bar*2%16], next, .09, 2.4); note(MEL[(bar*2+1)%16], next+1.38, .08, 2.2);
+  bar++; next += 2.76; } }
+function play(on){
+  if (!ac){ ac = new (window.AudioContext || window.webkitAudioContext)(); }
+  ac.resume();
+  if (!on){ clearInterval(timer); timer = 0; out && out.disconnect(); $('snd').textContent = '🔇'; return; }
+  if (timer) return;
+  out = ac.createGain(); const d = ac.createDelay(), f = ac.createGain(); d.delayTime.value = .34; f.gain.value = .4;
+  out.connect(ac.destination); out.connect(d); d.connect(f).connect(d); f.connect(ac.destination);
+  next = ac.currentTime + .1; tick(); timer = setInterval(tick, 200); $('snd').textContent = '🎵';
+}
+let muted = false;
+$('snd').onclick = () => { muted = !!timer; play(!timer); };
+addEventListener('pointerup', e => { if (!muted && e.target !== $('snd')) play(true); });
+document.addEventListener('visibilitychange', () => ac && (document.hidden ? ac.suspend() : ac.resume()));
+
+/* --- взаимодействие --- */
+let ryT = 0, rxT = .86, mv = 0, wx = 0, wy = 0, wa = 9, slow = 0, frames = 0;
+let grow = 0, ry = 0, rx = .86, vel = .25, morph = 0, goal = 0, push = 0, pushGoal = 0, tx = -999, ty = -999, down = null;
+const fall = new Float32Array(12); let plucked = 0, step = 0, ni = 0;
+cv.onpointerdown = e => { down = {x:e.clientX, y:e.clientY, lx:e.clientX, ly:e.clientY, moved:false}; tx = e.clientX; ty = e.clientY; pushGoal = 1; cv.setPointerCapture(e.pointerId); };
+cv.onpointermove = e => {
+  tx = e.clientX; ty = e.clientY; if (!down) return;
+  const dx = tx-down.lx, dy = ty-down.ly; down.lx = tx; down.ly = ty;
+  if (Math.hypot(tx-down.x, ty-down.y) > 8) down.moved = true;
+  ryT += dx*.008; vel = dx*.45; rxT = Math.max(.1, Math.min(1.35, rxT + dy*.004));
+};
+const compliment = () => { hush(); const x = NICE[ni % NICE.length]; say(HER && ni % 3 === 0 ? HER + ', ' + x[0].toLowerCase() + x.slice(1) : x); ni++; };
+cv.onpointerup = e => { if (down && !down.moved){ wx = e.clientX; wy = e.clientY; wa = 0; compliment(); hearts(e.clientX, e.clientY); } down = null; pushGoal = 0; };
+cv.onpointercancel = () => { down = null; pushGoal = 0; };
+$('compl').onclick = () => { compliment(); hearts(W/2, H*.4); };
+$('pluck').onclick = () => {
+  hush(); goal = 0;
+  if (plucked === 12){ plucked = 0; fall.fill(0); grow = .3; say('Расцвела снова, как и моя любовь'); return; }
+  fall[plucked] = .001; say(LOVE[plucked++] + '…'); navigator.vibrate?.(20);
+};
+function shape(kind){
+  let pick;
+  if (kind === 'heart') pick = () => { const a = rnd()*6.283, s = Math.pow(rnd(),.34)/16; return [16*Math.sin(a)**3*s, (13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a)+2.5)*s-.2, (rnd()-.5)*.35]; };
+  else {
+    const c = document.createElement('canvas'); c.width = 600; c.height = 240;
+    const g = c.getContext('2d', {willReadFrequently:true}), word = HER || 'Люблю';
+    g.font = "160px 'Marck Script',cursive"; const f = Math.min(160, 160*560/g.measureText(word).width);
+    g.font = f + "px 'Marck Script',cursive"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(word, 300, 120); g.lineWidth = 4; g.strokeText(word, 300, 120);
+    const d = g.getImageData(0,0,600,240).data, pts = [];
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 140) pts.push([(i>>2)%600, Math.floor((i>>2)/600)]);
+    const sc = 2.15/600;
+    pick = () => { const p = pts[Math.floor(rnd()*pts.length)]; return [(p[0]-300)*sc, (120-p[1])*sc-.2, (rnd()-.5)*.08]; };
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, qb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(A.flatMap(pick)), gl.DYNAMIC_DRAW);
+}
+$('magic').onclick = () => {
+  hush(); step = (step+1) % 4;
+  if (step % 2){ shape(step === 1 ? 'heart' : 'name'); goal = 1; say(step === 1 ? 'Моё сердце — твоё' : HER ? 'Моя любимая' : 'Тебя'); hearts(W/2, H*.4, 30); }
+  else { goal = 0; say('И снова роза для тебя'); }
+};
+const COLORS = [[[.2,0,.03],[.86,.02,.17],[1,.46,.46]],[[.28,.02,.13],[1,.28,.55],[1,.82,.88]],[[.26,.2,.24],[.8,.7,.76],[1,1,1]],[[.22,.1,0],[.94,.58,.06],[1,.94,.66]],[[.01,.03,.24],[.1,.3,.94],[.66,.86,1]]];
+let ci = 0; const col = COLORS[0].map(c => [...c]);
+$('color').onclick = () => { hush(); ci = (ci+1) % COLORS.length; say(['Алая, как моя страсть','Розовая, как твои щёчки','Белая, как чистота чувств','Золотая, как ты','Синяя, редкая, как ты'][ci]); };
+let typer;
+$('mail').onclick = () => {
+  hush(); $('letter').hidden = false; clearInterval(typer); let i = 0; const chars = [...LETTER];
+  typer = setInterval(() => { $('text').textContent = chars.slice(0, ++i).join(''); if (i >= chars.length){ clearInterval(typer); hearts(W/2, H*.75, 30); } }, 48);
+};
+$('close').onclick = () => { $('letter').hidden = true; clearInterval(typer); };
+$('again').onclick = () => { grow = 0; goal = morph = 0; step = plucked = 0; fall.fill(0); intro(); };
+
+let last = 0;
+function frame(ms){
+  const t = ms/1000, raw = t-last, dt = Math.min(raw, .05), ease = x => 1-Math.exp(-dt*x); last = t;
+  if (grow > .2 && raw < .2){ slow += raw; if (++frames === 90){ if (slow/frames > .027 && maxDpr > 1.25){ maxDpr = Math.min(dpr, maxDpr) - .5; size(); } slow = frames = 0; } }
+  grow = Math.min(1.4, grow + dt/8);
+  if (!down){ vel += (.22-vel)*ease(1.4); ryT += vel*dt; }
+  ry += (ryT-ry)*ease(12); rx += (rxT-rx)*ease(9);
+  mv += ((goal-morph)*8 - mv*5.7)*dt; morph += mv*dt;
+  push += (pushGoal-push)*ease(8); wa += dt;
+  for (let i = 0; i < 12; i++) if (fall[i]) fall[i] += dt;
+  col.forEach((c,i) => c.forEach((v,j) => c[j] = v + (COLORS[ci][i][j]-v)*ease(3.5)));
+  gl.uniform2f(u.res, W, H); gl.uniform2f(u.mid, W/2, H*.39); gl.uniform2f(u.touch, tx, ty);
+  const z = Math.min(1, grow/1.3);
+  gl.uniform1f(u.k, Math.min(W/2.36, H/4.4) * (.8 + .2*z*z*(3-2*z))); gl.uniform3f(u.wave, wx, wy, wa);
+  for (const [name, v] of Object.entries({t, grow, ry: Math.atan2(Math.sin(ry), Math.cos(ry)), rx, morph, push, dpr})) gl.uniform1f(u[name], v);
+  gl.uniform3fv(u.c1, col[0]); gl.uniform3fv(u.c2, col[1]); gl.uniform3fv(u.c3, col[2]);
+  gl.uniform1fv(uFall, fall);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.uniform1f(u.glow, 0); gl.drawArrays(gl.POINTS, 0, n);
+  gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.uniform1f(u.glow, 1); gl.drawArrays(gl.POINTS, 0, n/7|0);
+  requestAnimationFrame(frame);
+}
+document.fonts.load("100px 'Marck Script'", 'Люблю').catch(() => {});
+intro(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
